@@ -1,0 +1,24 @@
+# Build outputs
+build/
+cmake-build-*/
+
+# IDE
+.idea/
+*.iml
+
+# Generated C++ from capnp schemas
+test/addressbook.capnp.c++
+test/addressbook.capnp.h
+
+# Generated Dart from capnpc-dart
+*.capnp.dart
+
+# Generated test binary
+test/test_addressbook.bin
+test/gen_test_data
+
+# Dart
+test/.dart_tool/
+test/pubspec.lock
+
+.cache/

@@ -1,0 +1,9 @@
+name: capnpc_dart_test
+description: Test harness for capnpc-dart generated code
+version: 0.0.1
+
+environment:
+  sdk: ^3.0.0
+
+dev_dependencies:
+  test: ^1.24.0
