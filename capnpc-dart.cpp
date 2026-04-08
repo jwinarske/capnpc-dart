@@ -316,10 +316,63 @@ class CapnpStructRef {
 }
 
 abstract base class CapnpBuilder {
-  final ByteData _data;
+  ByteData _data;
   final int _dataOff;
   final int _ptrOff;
-  CapnpBuilder(this._data, this._dataOff, this._ptrOff);
+  int _end;
+  CapnpBuilder(this._data, this._dataOff, this._ptrOff)
+      : _end = _data.lengthInBytes;
+
+  /// Allocate [byteCount] bytes at the end of the buffer (rounded up to a
+  /// word). Grows the underlying [ByteData] if necessary. Returns the byte
+  /// offset of the newly allocated region.
+  int _allocBytes(int byteCount) {
+    final aligned = (byteCount + 7) & ~7;
+    final start = _end;
+    final needed = start + aligned;
+    if (needed > _data.lengthInBytes) {
+      var newCap = _data.lengthInBytes == 0 ? 16 : _data.lengthInBytes;
+      while (newCap < needed) newCap *= 2;
+      final newBuf = ByteData(newCap);
+      final src = _data.buffer.asUint8List(
+          _data.offsetInBytes, _data.lengthInBytes);
+      newBuf.buffer.asUint8List().setRange(0, src.length, src);
+      _data = newBuf;
+    }
+    _end = start + aligned;
+    // Zero-fill any padding bytes between byteCount and aligned.
+    final u8 = _data.buffer.asUint8List(_data.offsetInBytes);
+    for (int i = byteCount; i < aligned; i++) {
+      u8[start + i] = 0;
+    }
+    return start;
+  }
+
+  void _writeText(int ptrIdx, String value) {
+    final bytes = utf8.encode(value);
+    final byteCount = bytes.length + 1; // includes null terminator
+    final dataStart = _allocBytes(byteCount);
+    final u8 = _data.buffer.asUint8List(_data.offsetInBytes);
+    u8.setRange(dataStart, dataStart + bytes.length, bytes);
+    u8[dataStart + bytes.length] = 0;
+    final ptrByteOff = _ptrOff + ptrIdx * 8;
+    final wordOffset = (dataStart - (ptrByteOff + 8)) ~/ 8;
+    _data.setUint32(
+        ptrByteOff, ((wordOffset & 0x3FFFFFFF) << 2) | 1, Endian.little);
+    _data.setUint32(ptrByteOff + 4, (byteCount << 3) | 2, Endian.little);
+  }
+
+  void _writeData(int ptrIdx, Uint8List value) {
+    final byteCount = value.length;
+    final dataStart = _allocBytes(byteCount);
+    final u8 = _data.buffer.asUint8List(_data.offsetInBytes);
+    u8.setRange(dataStart, dataStart + byteCount, value);
+    final ptrByteOff = _ptrOff + ptrIdx * 8;
+    final wordOffset = (dataStart - (ptrByteOff + 8)) ~/ 8;
+    _data.setUint32(
+        ptrByteOff, ((wordOffset & 0x3FFFFFFF) << 2) | 1, Endian.little);
+    _data.setUint32(ptrByteOff + 4, (byteCount << 3) | 2, Endian.little);
+  }
 }
 
 )";
@@ -583,6 +636,12 @@ abstract base class CapnpBuilder {
       out << "  set " << fname << "(" << dt.name << " v) => _data."
           << dt.byteDataSetter << "(_dataOff + " << byteOffset
           << ", v, Endian.little);\n";
+    } else if (section == 1 && type.which() == capnp::schema::Type::TEXT) {
+      out << "  set " << fname << "(String v) => _writeText("
+          << proto.getSlot().getOffset() << ", v);\n";
+    } else if (section == 1 && type.which() == capnp::schema::Type::DATA) {
+      out << "  set " << fname << "(Uint8List v) => _writeData("
+          << proto.getSlot().getOffset() << ", v);\n";
     } else {
       out << "  // set " << fname
           << " — complex/pointer type, not yet implemented\n";
